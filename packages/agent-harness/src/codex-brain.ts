@@ -1,12 +1,43 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
+import { spawn } from "node:child_process";
 
 export interface AgentBrainDecision {
   engine: "codex-chatgpt-oauth" | "deterministic-juels-replay";
   thought: string;
   chosenAction: string;
+}
+
+function runCodexCli(prompt: string, timeoutMs = 24_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "codex",
+      ["exec", "--skip-git-repo-check", "--ephemeral", "-c", "model_reasoning_effort=low", prompt],
+      { cwd: "/tmp", stdio: ["ignore", "pipe", "pipe"] }
+    );
+
+    let stdout = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("codex exec timed out"));
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8");
+    });
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0 && stdout.trim().length > 0) {
+        resolve(stdout);
+      } else {
+        reject(new Error(`codex exec exited with code ${code}`));
+      }
+    });
+  });
 }
 
 /**
@@ -37,11 +68,7 @@ export async function askAgentBrain(params: {
   ].join("\n");
 
   try {
-    const { stdout } = await execFileAsync(
-      "codex",
-      ["exec", "--skip-git-repo-check", "--ephemeral", "-c", "model_reasoning_effort=low", prompt],
-      { timeout: 24_000, maxBuffer: 512 * 1024, cwd: "/tmp" }
-    );
+    const stdout = await runCodexCli(prompt, 24_000);
     const matches = [...stdout.matchAll(/\{[^{}]*"thought"[^{}]*\}/g)];
     const jsonMatch = matches.at(-1);
     if (jsonMatch) {
