@@ -39,10 +39,11 @@ export async function askAgentBrain(params: {
   try {
     const { stdout } = await execFileAsync(
       "codex",
-      ["exec", "--skip-git-repo-check", prompt],
-      { timeout: 18_000, maxBuffer: 512 * 1024 }
+      ["exec", "--skip-git-repo-check", "--ephemeral", "-c", "model_reasoning_effort=low", prompt],
+      { timeout: 24_000, maxBuffer: 512 * 1024, cwd: "/tmp" }
     );
-    const jsonMatch = stdout.match(/\{[\s\S]*?"thought"[\s\S]*?\}/);
+    const matches = [...stdout.matchAll(/\{[^{}]*"thought"[^{}]*\}/g)];
+    const jsonMatch = matches.at(-1);
     if (jsonMatch) {
       const parsed = JSON.parse(jsonMatch[0]) as { thought?: string; chosenAction?: string };
       if (parsed.thought) {
