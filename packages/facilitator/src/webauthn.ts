@@ -192,6 +192,13 @@ export class WebAuthnCountersignManager {
     const intentHashBase64Url = computeIntentHashBase64Url(intent);
     const challengeId = `ihitl_${randomUUID().slice(0, 12)}`;
 
+    // Supersede any stale PENDING challenge for the same action so the mobile approver stays uncluttered
+    for (const existing of this.pendingChallenges.values()) {
+      if (existing.status === "PENDING" && existing.intent.action === intentInput.action) {
+        existing.status = "EXPIRED";
+      }
+    }
+
     const pending: PendingIhitlChallenge = {
       challengeId,
       intent,

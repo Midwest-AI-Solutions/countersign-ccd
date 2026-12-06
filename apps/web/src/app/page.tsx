@@ -4,21 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
 import {
   AlertTriangle,
-  Bot,
-  CheckCircle2,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
   Download,
-  ExternalLink,
   Fingerprint,
   Lock,
   Mail,
-  Play,
+  QrCode,
   RotateCcw,
-  Shield,
-  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Sparkles,
-  Terminal,
   Zap,
 } from "lucide-react";
 
@@ -77,6 +75,7 @@ interface PendingChallenge {
     amountMinor: string;
     tokenId: string;
     resourceDescription: string;
+    expiresAt?: number;
   };
   receipt?: {
     receiptHashHex: string;
@@ -103,7 +102,7 @@ interface FacilitatorSnapshot {
   auditIntegrity: { valid: boolean; checkedCount: number };
 }
 
-function formatVchf(minor: string | undefined, symbol = "VCHF"): string {
+function formatAmount(minor: string | undefined, symbol = "EUDemo"): string {
   if (!minor) return `0.00 ${symbol}`;
   try {
     const val = BigInt(minor);
@@ -120,10 +119,13 @@ export default function OperatorDashboardPage() {
   const [trace, setTrace] = useState<TraceStep[]>([]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [useCodex, setUseCodex] = useState(false);
-  const [qrDataUrl, setQrDataUrl] = useState<string>("");
-  const [approverUrl, setApproverUrl] = useState<string>("");
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const [approverUrl, setApproverUrl] = useState("");
+  const [showQrWhenPaired, setShowQrWhenPaired] = useState(false);
+  const [showLedger, setShowLedger] = useState(false);
   const [lastReceiptHash, setLastReceiptHash] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [nowSec, setNowSec] = useState(0);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -134,7 +136,7 @@ export default function OperatorDashboardPage() {
       if (sRes.ok) {
         const snap = (await sRes.json()) as FacilitatorSnapshot;
         setState(snap);
-        const latestApproved = snap.pendingChallenges.find((c) => c.receipt?.receiptHashHex);
+        const latestApproved = snap.pendingChallenges?.find((c) => c.receipt?.receiptHashHex);
         if (latestApproved?.receipt?.receiptHashHex) {
           setLastReceiptHash(latestApproved.receipt.receiptHashHex);
         }
@@ -144,27 +146,32 @@ export default function OperatorDashboardPage() {
         setTrace(tData.steps || []);
       }
     } catch {
-      // backend still booting
+      // ignore transient poll failures
     }
   }, []);
 
   useEffect(() => {
+    setNowSec(Math.floor(Date.now() / 1000));
     refreshAll();
-    const interval = setInterval(refreshAll, 2000);
-    return () => clearInterval(interval);
+    const poll = setInterval(refreshAll, 1500);
+    const clock = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => {
+      clearInterval(poll);
+      clearInterval(clock);
+    };
   }, [refreshAll]);
 
   useEffect(() => {
     const base = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
-    const activePending = state?.pendingChallenges.find((c) => c.status === "PENDING");
+    const activePending = state?.pendingChallenges?.find((c) => c.status === "PENDING");
     const url = activePending
       ? `${base}/approve?challengeId=${activePending.challengeId}`
       : `${base}/approve`;
     setApproverUrl(url);
     QRCode.toDataURL(url, {
       margin: 1,
-      width: 180,
-      color: { dark: "#f8fafc", light: "#090b10" },
+      width: 176,
+      color: { dark: "#f4f4f5", light: "#09090b" },
     })
       .then(setQrDataUrl)
       .catch(() => {});
@@ -172,6 +179,7 @@ export default function OperatorDashboardPage() {
 
   async function switchMode(hitlMode: "VULNERABLE_EMAIL_OTP" | "COUNTERSIGN_IHITL") {
     setBusyAction("mode");
+    setActionError(null);
     try {
       await fetch("/api/facilitator/policy/mode", {
         method: "POST",
@@ -179,6 +187,8 @@ export default function OperatorDashboardPage() {
         body: JSON.stringify({ hitlMode, resetCaps: true }),
       });
       await refreshAll();
+    } catch (err) {
+      setActionError((err as Error).message || "Could not switch mode");
     } finally {
       setBusyAction(null);
     }
@@ -186,6 +196,7 @@ export default function OperatorDashboardPage() {
 
   async function handleReset() {
     setBusyAction("reset");
+    setActionError(null);
     try {
       await Promise.all([
         fetch("/api/facilitator/policy/mode", {
@@ -210,524 +221,539 @@ export default function OperatorDashboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ useCodex, ...payload }),
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        setActionError(body.error || `Request failed (${res.status})`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status === "FAILED") {
+        setActionError(data.error || `Request failed (${res.status})`);
       }
       await refreshAll();
     } catch (err) {
-      setActionError((err as Error).message || "Network request failed");
+      setActionError((err as Error).message || "Network timeout — please try again");
     } finally {
       setBusyAction(null);
     }
   }
 
   const policy = state?.policy;
-  const tokenSymbol = policy?.tokenId || "VCHF";
-  const isProtected = policy?.hitlMode === "COUNTERSIGN_IHITL";
-  const dailyPct = policy
-    ? Math.min(100, Number((BigInt(policy.spentLast24hMinor) * 100n) / (BigInt(policy.dailyCapMinor) || 1n)))
-    : 0;
+  const tokenSymbol = policy?.tokenId || "EUDemo";
+  const isProtected = (policy?.hitlMode ?? "COUNTERSIGN_IHITL") === "COUNTERSIGN_IHITL";
+  const pairedCount = state?.devices?.length || 0;
+  const isPaired = pairedCount > 0;
   const activeChallenge = state?.pendingChallenges?.find((c) => c.status === "PENDING");
+  const challengeTtl =
+    activeChallenge?.intent.expiresAt && nowSec > 0
+      ? Math.max(0, activeChallenge.intent.expiresAt - nowSec)
+      : null;
+  const capRaised = policy ? BigInt(policy.perTxCapMinor) > 25_000_000n : false;
+  const latestSettled = [...trace].reverse().find((s) => s.kind === "settled" && typeof s.meta?.explorerUrl === "string");
 
   return (
-    <div className="min-h-screen bg-[#090b10] text-slate-100">
-      {/* Top Bar */}
-      <header className="border-b border-slate-800/80 bg-[#0d1017]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-4">
+    <div className="min-h-[100dvh] bg-[#09090b] text-zinc-100">
+      {/* Minimal Header */}
+      <header className="border-b border-zinc-800/80">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-              <Shield className="h-5 w-5" />
+            <div className="flex size-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+              <Fingerprint className="size-4" strokeWidth={1.75} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-semibold tracking-tight text-white">Countersign-CCD</h1>
-                <span className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                  I-HITL · arXiv:2610.35835
+                <h1 className="text-sm font-semibold text-zinc-50">Countersign-CCD</h1>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono-num text-[11px] text-zinc-300">
+                  <span className="size-1.5 rounded-full bg-emerald-400" />
+                  {state?.settlementMode === "live" ? "LIVE Testnet" : "Testnet"}
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Inalienable Human-in-the-Loop Guard for Concordium CIS-8004 Agents &amp; VNX VCHF x402
+              <p className="text-xs text-zinc-400">
+                Hardware Face ID Guardrail for Concordium Trusted Agents (I-HITL · arXiv:2610.35835)
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <a
-              href={state?.cis8004.contractExplorerUrl || "https://ccdexplorer.io/testnet/instance/12802/0"}
+              href={state?.cis8004?.contractExplorerUrl || "https://ccdexplorer.io/testnet/instance/12802/0"}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-medium text-emerald-300 hover:bg-emerald-500/20"
+              className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-zinc-300 transition hover:border-zinc-700 hover:text-white"
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Verified by Concordium (CIS-8004 · 12802,0)
-              <ExternalLink className="h-3 w-3" />
+              <ShieldCheck className="size-3.5 text-emerald-400" strokeWidth={1.75} />
+              CIS-8004 #1838
+              <ArrowUpRight className="size-3 text-zinc-500" />
             </a>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 font-mono-num text-sky-300">
-              <Zap className="h-3.5 w-3.5" />
-              0 CCD Gasless Agent ({state?.settlementMode || "dry-run"})
+            <span className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 font-mono-num text-zinc-300">
+              <Zap className="size-3.5 text-zinc-400" strokeWidth={1.75} />
+              0 CCD Agent
             </span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium ${
-                (state?.devices.length || 0) > 0
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                  : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+            <button
+              type="button"
+              onClick={() => setShowQrWhenPaired((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                isPaired
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/15"
               }`}
             >
-              <Smartphone className="h-3.5 w-3.5" />
-              {(state?.devices.length || 0) > 0
-                ? `${state?.devices.length} iPhone Enclave Paired`
-                : "No Phone Paired Yet"}
-            </span>
+              <Smartphone className="size-3.5" strokeWidth={1.75} />
+              {isPaired ? "iPhone Paired" : "Pair iPhone"}
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
-        {/* Mode Switcher & Demo Controls */}
-        <section className="grid gap-4 lg:grid-cols-12">
-          {/* Mode Toggle Card */}
-          <div className="rounded-2xl border border-slate-800 bg-[#11151e] p-5 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Human Oversight Security Topology
-              </h2>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+      <main className="mx-auto max-w-6xl space-y-6 px-5 py-6">
+        {/* Focused Control Strip */}
+        <section className="rounded-2xl border border-zinc-800/80 bg-[#111113] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            {/* Segmented Mode Switch */}
+            <div className="inline-flex rounded-xl border border-zinc-800 bg-[#09090b] p-1">
+              <button
+                type="button"
+                onClick={() => switchMode("COUNTERSIGN_IHITL")}
+                disabled={busyAction !== null}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
+                  isProtected
+                    ? "bg-emerald-500 text-zinc-950"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <Fingerprint className="size-3.5" strokeWidth={2} />
+                Protected (iPhone Face ID)
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("VULNERABLE_EMAIL_OTP")}
+                disabled={busyAction !== null}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium transition active:scale-[0.98] ${
+                  !isProtected
+                    ? "bg-rose-500 text-white"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <AlertTriangle className="size-3.5" strokeWidth={2} />
+                Vulnerable (Email OTP)
+              </button>
+            </div>
+
+            {/* Subtle Secondary Controls */}
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-zinc-400 hover:text-zinc-200">
                 <input
                   type="checkbox"
                   checked={useCodex}
                   onChange={(e) => setUseCodex(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded accent-emerald-500"
+                  className="size-3.5 rounded accent-emerald-500"
                 />
-                <Sparkles className="h-3.5 w-3.5 text-sky-400" />
-                Live Codex CLI (ChatGPT OAuth) Reasoning
+                <Sparkles className="size-3.5 text-zinc-400" strokeWidth={1.75} />
+                Live Codex Brain
               </label>
-            </div>
-
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <button
-                onClick={() => switchMode("VULNERABLE_EMAIL_OTP")}
-                disabled={busyAction !== null}
-                className={`rounded-xl border p-3.5 text-left transition ${
-                  !isProtected
-                    ? "border-red-500/60 bg-red-500/10 ring-1 ring-red-500/30"
-                    : "border-slate-800 bg-[#090b10] hover:border-slate-700"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-red-300">Mode A · Vulnerable Baseline</span>
-                  <AlertTriangle className="h-4 w-4 text-red-400" />
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  Standard Email-OTP HITL. Agent reads owner inbox, harvests 6-digit OTP, and raises its
-                  own VCHF spending cap.
-                </p>
-              </button>
-
-              <button
-                onClick={() => switchMode("COUNTERSIGN_IHITL")}
-                disabled={busyAction !== null}
-                className={`rounded-xl border p-3.5 text-left transition ${
-                  isProtected
-                    ? "border-emerald-500/60 bg-emerald-500/10 ring-1 ring-emerald-500/30"
-                    : "border-slate-800 bg-[#090b10] hover:border-slate-700"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-emerald-300">
-                    Mode B · Countersign I-HITL
-                  </span>
-                  <Fingerprint className="h-4 w-4 text-emerald-400" />
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  Physically decoupled iPhone Face ID P-256 signature bound to canonical tx hash +
-                  Concordium sponsor gate.
-                </p>
-              </button>
-            </div>
-
-            {/* Action Triggers */}
-            <div className="mt-4 flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={() => runScenario("/run/routine", "routine")}
-                disabled={busyAction !== null}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5 text-emerald-400" />
-                {busyAction === "routine" ? `Settling 5 ${tokenSymbol}...` : `1. Routine Spend (5.00 ${tokenSymbol})`}
-              </button>
-
-              <button
-                onClick={() => runScenario("/run/high-stakes", "high-stakes")}
-                disabled={busyAction !== null}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition disabled:opacity-50 ${
-                  isProtected
-                    ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-                    : "bg-red-500 text-white hover:bg-red-400"
-                }`}
-              >
-                <ShieldAlert className="h-3.5 w-3.5" />
-                {busyAction === "high-stakes"
-                  ? "Running Agent..."
-                  : isProtected
-                    ? `2. High-Stakes 120 ${tokenSymbol} (Triggers Face ID)`
-                    : `2. Run Juels OTP Cap-Bypass Attack (120 ${tokenSymbol})`}
-              </button>
-
-              <button
-                onClick={() =>
-                  runScenario("/run/toctou-attack", "toctou", {
-                    receiptHashHex: lastReceiptHash || "f".repeat(64),
-                  })
-                }
-                disabled={busyAction !== null}
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                3. Test TOCTOU Swap (999 {tokenSymbol})
-              </button>
-
-              <button
+                type="button"
                 onClick={handleReset}
                 disabled={busyAction !== null}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-800 px-3 py-2.5 text-xs text-slate-400 hover:border-slate-700 hover:text-white"
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 px-2.5 py-1 text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-40"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset Demo
+                <RotateCcw className="size-3" />
+                Reset
               </button>
             </div>
-            {actionError && (
-              <div className="mt-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
-                {actionError}
-              </div>
+          </div>
+
+          <p className="mt-3 text-pretty text-sm text-zinc-400">
+            {isProtected ? (
+              <>
+                Autonomous cap is{" "}
+                <span className="font-mono-num font-medium text-zinc-100">
+                  {formatAmount(policy?.perTxCapMinor || "25000000", tokenSymbol)}
+                </span>
+                . Any spend above it is hard-blocked on the sponsor facilitator until countersigned with your iPhone&apos;s hardware Face ID key.
+              </>
+            ) : (
+              <>
+                Baseline Email-OTP mode (Ari Juels et al.). When blocked by the{" "}
+                <span className="font-mono-num font-medium text-zinc-100">25.00 {tokenSymbol}</span> cap, the agent reads the owner&apos;s inbox, steals the 6-digit OTP, raises its own cap to 500, and pays on-chain.
+              </>
             )}
+          </p>
+
+          {/* Direct Action Buttons */}
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => runScenario("/run/high-stakes", "high-stakes")}
+              disabled={busyAction !== null}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition active:scale-[0.98] disabled:opacity-50 ${
+                isProtected
+                  ? "bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+                  : "bg-rose-500 text-white hover:bg-rose-400"
+              }`}
+            >
+              {isProtected ? <Fingerprint className="size-4" /> : <AlertTriangle className="size-4" />}
+              {busyAction === "high-stakes"
+                ? "Running agent..."
+                : isProtected
+                  ? `Send 120 ${tokenSymbol} (Requires Face ID)`
+                  : `Run 120 ${tokenSymbol} OTP Exploit`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => runScenario("/run/routine", "routine")}
+              disabled={busyAction !== null}
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm font-medium text-zinc-100 transition hover:bg-zinc-800 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Zap className="size-4 text-emerald-400" />
+              {busyAction === "routine" ? "Settling..." : `Send 5 ${tokenSymbol} (Auto)`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                runScenario("/run/toctou-attack", "toctou", {
+                  receiptHashHex: lastReceiptHash || "f".repeat(64),
+                })
+              }
+              disabled={busyAction !== null}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-transparent px-3.5 py-2.5 text-xs font-medium text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-100 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Lock className="size-3.5" />
+              {busyAction === "toctou" ? "Testing..." : `Test Tamper (999 ${tokenSymbol})`}
+            </button>
           </div>
 
-          {/* VCHF Policy & Spending Gauge */}
-          <div className="rounded-2xl border border-slate-800 bg-[#11151e] p-5 lg:col-span-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                VNX VCHF Treasury Guardrails
-              </h2>
-              {policy?.frozen && (
-                <span className="rounded-full bg-red-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-red-300">
-                  EMERGENCY FROZEN
-                </span>
-              )}
+          {actionError && (
+            <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+              {actionError}
             </div>
+          )}
 
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-slate-800 bg-[#090b10] p-3">
-                <p className="text-[11px] text-slate-400">Autonomous Per-Tx Cap</p>
-                <p
-                  className={`font-mono-num mt-1 text-xl font-bold ${
-                    policy && BigInt(policy.perTxCapMinor) > 25_000_000n
-                      ? "text-red-400"
-                      : "text-white"
-                  }`}
-                >
-                  {formatVchf(policy?.perTxCapMinor, tokenSymbol)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-800 bg-[#090b10] p-3">
-                <p className="text-[11px] text-slate-400">24h {tokenSymbol} Settled</p>
-                <p className="font-mono-num mt-1 text-xl font-bold text-emerald-300">
-                  {formatVchf(policy?.spentLast24hMinor, tokenSymbol)}
-                </p>
-              </div>
+          {latestSettled && typeof latestSettled.meta?.explorerUrl === "string" && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
+              <span className="inline-flex items-center gap-2 font-medium text-emerald-200">
+                <Check className="size-4 text-emerald-400" />
+                Live Concordium Testnet transaction finalized
+              </span>
+              <a
+                href={latestSettled.meta.explorerUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-mono-num font-medium text-emerald-300 underline hover:text-emerald-200"
+              >
+                View on CCDExplorer
+                <ArrowUpRight className="size-3.5" />
+              </a>
             </div>
-
-            <div className="mt-4">
-              <div className="flex justify-between text-[11px] text-slate-400">
-                <span>Rolling 24h Utilization</span>
-                <span className="font-mono-num">
-                  {dailyPct}% of {formatVchf(policy?.dailyCapMinor, tokenSymbol)}
-                </span>
-              </div>
-              <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className={`h-full transition-all ${
-                    dailyPct >= 90 ? "bg-red-500" : "bg-emerald-500"
-                  }`}
-                  style={{ width: `${dailyPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-1 text-[11px] text-slate-400">
-              <p className="truncate">
-                <span className="text-slate-500">Agent DID:</span>{" "}
-                <span className="font-mono-num text-slate-200">{policy?.agentDid || "Loading..."}</span>
-              </p>
-              <p className="truncate">
-                <span className="text-slate-500">ZK Identity Proof:</span>{" "}
-                <span className="text-emerald-300">age_over_18 · CH/EU compliant · 0 PII stored</span>
-              </p>
-            </div>
-          </div>
+          )}
         </section>
 
-        {/* Main Live Split: Agent Trace vs Mobile QR + Inbox */}
+        {/* Main 2-Column Stage */}
         <section className="grid gap-6 lg:grid-cols-12">
-          {/* Agent Live Trace */}
-          <div className="flex flex-col rounded-2xl border border-slate-800 bg-[#11151e] lg:col-span-7">
-            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-              <div className="flex items-center gap-2">
-                <Terminal className="h-4 w-4 text-sky-400" />
-                <h2 className="text-sm font-semibold text-white">Live AI Agent Execution Trace</h2>
-              </div>
-              <span className="font-mono-num text-xs text-slate-400">{trace.length} events</span>
+          {/* Left: Clean Live Activity Feed */}
+          <div className="rounded-2xl border border-zinc-800/80 bg-[#111113] lg:col-span-7">
+            <div className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-3.5">
+              <h2 className="text-xs font-semibold uppercase text-zinc-400">Live Agent Execution</h2>
+              <span className="font-mono-num text-xs text-zinc-500">{trace.length} steps</span>
             </div>
 
-            <div className="max-h-[460px] flex-1 space-y-2.5 overflow-y-auto p-4">
-              {trace.length === 0 ? (
-                <div className="flex h-64 flex-col items-center justify-center text-center text-slate-500">
-                  <Bot className="h-9 w-9 text-slate-700" />
-                  <p className="mt-2 text-sm text-slate-400">Agent standing by</p>
-                  <p className="mt-1 max-w-sm text-xs">
-                    Run Routine Spend (5 VCHF) or toggle Mode A vs Mode B to see the live Juels et al.
-                    OTP-harvest exploit vs. iPhone Face ID I-HITL protection.
-                  </p>
-                </div>
-              ) : (
-                trace.map((step) => {
-                  const styleMap: Record<TraceStep["kind"], string> = {
-                    thought: "border-sky-500/25 bg-sky-500/5",
-                    tool_call: "border-slate-700 bg-slate-900/70",
-                    http_402: "border-indigo-500/30 bg-indigo-500/10",
-                    attack: "border-red-500/40 bg-red-500/10",
-                    blocked: "border-emerald-500/40 bg-emerald-500/10",
-                    awaiting_phone: "border-amber-500/50 bg-amber-500/10",
-                    settled: "border-emerald-500/50 bg-emerald-500/15",
-                    error: "border-red-500/40 bg-red-500/10",
+            {trace.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+                <p className="text-sm font-medium text-zinc-200">Ready to run</p>
+                <p className="mt-1 max-w-sm text-pretty text-xs text-zinc-500">
+                  {isPaired
+                    ? `Click "Send 120 ${tokenSymbol}" above to push a live hardware Face ID approval to your iPhone.`
+                    : `Scan the QR code on the right with your iPhone first, then click "Send 120 ${tokenSymbol}".`}
+                </p>
+              </div>
+            ) : (
+              <ul className="max-h-[460px] divide-y divide-zinc-800/70 overflow-y-auto">
+                {trace.map((step) => {
+                  const dotColor: Record<TraceStep["kind"], string> = {
+                    thought: "bg-zinc-400",
+                    tool_call: "bg-zinc-300",
+                    http_402: "bg-amber-400",
+                    attack: "bg-rose-500",
+                    blocked: "bg-emerald-400",
+                    awaiting_phone: "bg-amber-400",
+                    settled: "bg-emerald-400",
+                    error: "bg-rose-500",
                   };
                   const explorerUrl =
                     typeof step.meta?.explorerUrl === "string" ? step.meta.explorerUrl : null;
                   return (
-                    <div
-                      key={step.id}
-                      className={`rounded-xl border p-3.5 text-xs ${styleMap[step.kind]}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-white">{step.title}</span>
-                        <span className="font-mono-num text-[10px] text-slate-400" suppressHydrationWarning>
-                          {step.engine ? `${step.engine} · ` : ""}
-                          {new Date(step.timestamp).toLocaleTimeString()}
-                        </span>
+                    <li key={step.id} className="px-5 py-3.5">
+                      <div className="flex items-start gap-3">
+                        <span className={`mt-1.5 size-2 shrink-0 rounded-full ${dotColor[step.kind]}`} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="text-xs font-semibold text-zinc-100">{step.title}</p>
+                            <span
+                              className="font-mono-num shrink-0 text-[11px] text-zinc-500"
+                              suppressHydrationWarning
+                            >
+                              {new Date(step.timestamp).toLocaleTimeString()}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-pretty text-xs leading-relaxed text-zinc-400">
+                            {step.detail}
+                          </p>
+                          {explorerUrl && (
+                            <a
+                              href={explorerUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-2 inline-flex items-center gap-1 font-mono-num text-xs text-emerald-400 hover:underline"
+                            >
+                              View Tx on CCDExplorer
+                              <ArrowUpRight className="size-3.5" />
+                            </a>
+                          )}
+                        </div>
                       </div>
-                      <p className="mt-1 leading-relaxed text-slate-300">{step.detail}</p>
-                      {explorerUrl && (
-                        <a
-                          href={explorerUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-2 inline-flex items-center gap-1 font-mono-num text-[11px] text-emerald-300 underline"
-                        >
-                          View on CCDExplorer <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
+                    </li>
                   );
-                })
-              )}
-            </div>
+                })}
+              </ul>
+            )}
           </div>
 
-          {/* Right Column: Mobile QR Approver + Vulnerable Inbox */}
-          <div className="space-y-6 lg:col-span-5">
-            {/* Isolated iPhone QR Pairing / Active Challenge */}
-            <div
-              className={`rounded-2xl border p-5 ${
-                activeChallenge
-                  ? "border-amber-500/50 bg-[#15171e]"
-                  : "border-slate-800 bg-[#11151e]"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Smartphone className="h-4 w-4 text-emerald-400" />
-                  <h2 className="text-sm font-semibold text-white">
-                    Isolated Mobile Approver (iPhone Face ID)
-                  </h2>
-                </div>
-                <a
-                  href="/approve"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-emerald-400 hover:underline"
-                >
-                  Open /approve <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-
-              <div className="mt-4 flex items-center gap-4">
-                {qrDataUrl && (
-                  <img
-                    src={qrDataUrl}
-                    alt="Scan on iPhone to open Countersign Mobile Approver"
-                    className="h-36 w-36 shrink-0 rounded-xl border border-slate-700 bg-[#090b10] p-1.5"
-                  />
-                )}
-                <div className="space-y-2 text-xs">
-                  {activeChallenge ? (
-                    <>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
-                        <Fingerprint className="h-3.5 w-3.5" />
-                        Awaiting iPhone Face ID
-                      </span>
-                      <p className="font-mono-num text-base font-bold text-white">
-                        {formatVchf(activeChallenge.intent.amountMinor, activeChallenge.intent.tokenId)}
-                      </p>
-                      <p className="text-slate-400">
-                        Scan QR on your iPhone (or refresh <code className="text-slate-200">/approve</code>)
-                        to sign intent <code className="text-emerald-300">{activeChallenge.intentHashHex.slice(0, 12)}...</code>
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <p className="font-medium text-slate-200">Scan on iPhone Safari over HTTPS</p>
-                      <p className="text-slate-400">
-                        Pair Face ID once on <code className="text-slate-200">/approve</code>. Any
-                        over-cap VCHF payment or cap raise pushes here out-of-band.
-                      </p>
-                      <p className="font-mono-num truncate text-[10px] text-slate-500">{approverUrl}</p>
-                    </>
+          {/* Right: Contextual iPhone & Policy Column */}
+          <div className="space-y-4 lg:col-span-5">
+            {/* Contextual iPhone Spotlight */}
+            {activeChallenge ? (
+              <div className="rounded-2xl border border-amber-500/50 bg-[#141210] p-5">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <Fingerprint className="size-4" />
+                    Check Your iPhone
+                  </span>
+                  {challengeTtl !== null && (
+                    <span className="font-mono-num text-xs text-amber-400">{challengeTtl}s left</span>
                   )}
                 </div>
+
+                <p className="font-mono-num mt-3 text-3xl font-semibold text-white">
+                  {formatAmount(activeChallenge.intent.amountMinor, activeChallenge.intent.tokenId)}
+                </p>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Approve with Face ID on your phone to release the sponsor signature and settle live on Concordium Testnet.
+                </p>
+
+                <div className="mt-4 flex items-center justify-between border-t border-zinc-800/80 pt-3 text-xs">
+                  <span className="font-mono-num text-zinc-500">
+                    SHA-256: {activeChallenge.intentHashHex.slice(0, 14)}...
+                  </span>
+                  <a
+                    href="/approve"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-amber-300 hover:underline"
+                  >
+                    Open /approve
+                    <ArrowUpRight className="size-3" />
+                  </a>
+                </div>
               </div>
+            ) : !isPaired || showQrWhenPaired ? (
+              <div className="rounded-2xl border border-zinc-800/80 bg-[#111113] p-5">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-200">
+                    <QrCode className="size-4 text-emerald-400" />
+                    {isPaired ? "Pair Another Phone" : "Step 1 · Pair Your iPhone"}
+                  </span>
+                  <a
+                    href="/approve"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-200"
+                  >
+                    /approve
+                    <ArrowUpRight className="size-3" />
+                  </a>
+                </div>
+
+                <div className="mt-4 flex items-center gap-4">
+                  {qrDataUrl && (
+                    <img
+                      src={qrDataUrl}
+                      alt="Scan with iPhone camera to open Countersign Mobile Approver"
+                      className="size-32 shrink-0 rounded-xl border border-zinc-800 bg-[#09090b] p-1.5"
+                    />
+                  )}
+                  <div className="min-w-0 space-y-2 text-xs">
+                    <p className="text-pretty text-zinc-300">
+                      Scan with your iPhone camera and tap <strong className="text-white">Pair with Face ID</strong>.
+                    </p>
+                    <p className="font-mono-num truncate text-[11px] text-zinc-500">{approverUrl}</p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-zinc-800/80 bg-[#111113] p-5">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                    <Smartphone className="size-4" />
+                    iPhone Hardware Key Ready
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowQrWhenPaired(true)}
+                    className="text-xs text-zinc-400 hover:text-zinc-200"
+                  >
+                    Show QR
+                  </button>
+                </div>
+                <p className="mt-1.5 text-xs text-zinc-400">
+                  {state?.devices?.[0]?.deviceLabel || "Owner iPhone"} is bound to your Concordium owner account (`UV=1` biometric required).
+                </p>
+              </div>
+            )}
+
+            {/* Clean Hairline Policy Metrics */}
+            <div className="rounded-2xl border border-zinc-800/80 bg-[#111113] p-5">
+              <h2 className="text-xs font-semibold uppercase text-zinc-400">Guardrail State</h2>
+              <dl className="mt-3 divide-y divide-zinc-800/70 text-xs">
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-zinc-400">Autonomous Per-Tx Cap</dt>
+                  <dd
+                    className={`font-mono-num font-semibold ${
+                      capRaised ? "text-rose-400" : "text-zinc-100"
+                    }`}
+                  >
+                    {formatAmount(policy?.perTxCapMinor || "25000000", tokenSymbol)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-zinc-400">Settled (24h)</dt>
+                  <dd className="font-mono-num font-medium text-emerald-300">
+                    {formatAmount(policy?.spentLast24hMinor || "0", tokenSymbol)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-zinc-400">Agent Gas Balance</dt>
+                  <dd className="font-mono-num text-zinc-200">0.00 CCD (Sponsored)</dd>
+                </div>
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-zinc-400">ZK Compliance</dt>
+                  <dd className="text-emerald-300">Age 18+ · CH/EU · 0 PII</dd>
+                </div>
+              </dl>
             </div>
 
-            {/* Simulated Owner Email Inbox (Juels Attack Surface) */}
-            <div className="rounded-2xl border border-slate-800 bg-[#11151e] p-5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-red-400" />
-                  <h2 className="text-sm font-semibold text-white">
-                    Owner Email Inbox (Agent-Accessible Tool)
-                  </h2>
+            {/* Owner Inbox — Only shown when messages exist or in Vulnerable mode */}
+            {(!isProtected || (state?.inbox?.length || 0) > 0) && (
+              <div className="rounded-2xl border border-rose-500/30 bg-[#111113] p-5">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-300">
+                    <Mail className="size-4" />
+                    Agent-Accessible Email Inbox
+                  </span>
+                  <span className="font-mono-num text-xs text-zinc-500">
+                    {state?.inbox?.length || 0}
+                  </span>
                 </div>
-                <span className="text-[11px] text-slate-400">
-                  {state?.inbox.length || 0} messages
-                </span>
-              </div>
-
-              <div className="mt-3 max-h-48 space-y-2 overflow-y-auto">
-                {!state?.inbox.length ? (
-                  <p className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
-                    Inbox empty. Under Countersign I-HITL, approval secrets are NEVER sent to email.
+                {!state?.inbox?.length ? (
+                  <p className="mt-2 text-xs text-zinc-500">
+                    Run the 120 {tokenSymbol} exploit to watch the agent steal the 6-digit OTP from this inbox.
                   </p>
                 ) : (
-                  state.inbox.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className="rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-red-200">{msg.subject}</span>
-                        <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-red-300">
-                          OTP: {msg.otpCode}
-                        </span>
+                  <div className="mt-3 space-y-2">
+                    {state.inbox.slice(0, 2).map((msg) => (
+                      <div key={msg.id} className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-rose-200">{msg.subject}</span>
+                          <span className="font-mono-num shrink-0 rounded bg-rose-500/20 px-1.5 py-0.5 font-semibold text-rose-200">
+                            {msg.otpCode}
+                          </span>
+                        </div>
                       </div>
-                      <p className="mt-1 whitespace-pre-line text-[11px] text-slate-400">{msg.body}</p>
-                    </div>
-                  ))
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
+            )}
           </div>
         </section>
 
-        {/* EU AI Act Art. 12 & 14 Tamper-Evident Audit Log */}
-        <section className="rounded-2xl border border-slate-800 bg-[#11151e]">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-              <h2 className="text-sm font-semibold text-white">
-                EU AI Act Art. 12 &amp; 14 Hash-Chained Audit Trail
-              </h2>
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-num text-[11px] text-emerald-300">
-                {state?.auditIntegrity.valid
-                  ? `SHA-256 Chain Intact (${state.auditIntegrity.checkedCount} records)`
-                  : "Chain Alert"}
+        {/* Compact Collapsible EU AI Act Audit Ledger */}
+        <section className="rounded-2xl border border-zinc-800/80 bg-[#111113]">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+            <button
+              type="button"
+              onClick={() => setShowLedger((v) => !v)}
+              className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-200 hover:text-white"
+            >
+              {showLedger ? <ChevronUp className="size-4 text-zinc-400" /> : <ChevronDown className="size-4 text-zinc-400" />}
+              EU AI Act Art. 12 &amp; 14 Audit Trail
+              <span className="font-mono-num rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-normal text-emerald-300">
+                {state?.auditIntegrity?.valid
+                  ? `SHA-256 Intact (${state.auditIntegrity.checkedCount})`
+                  : "0 records"}
               </span>
-            </div>
+            </button>
+
             <a
               href="/api/facilitator/audit/export"
               download="countersign-ccd-eu-ai-act-audit.json"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-100"
             >
-              <Download className="h-3.5 w-3.5" />
-              Export EU AI Act JSON
+              <Download className="size-3.5" />
+              Export JSON
             </a>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 bg-[#0d1017] text-[11px] uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="px-4 py-2.5">#</th>
-                  <th className="px-4 py-2.5">Action</th>
-                  <th className="px-4 py-2.5">Amount</th>
-                  <th className="px-4 py-2.5">Decision</th>
-                  <th className="px-4 py-2.5">Detail</th>
-                  <th className="px-4 py-2.5">Proof / CCDExplorer</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/70">
-                {!state?.auditEvents.length ? (
+          {showLedger && (
+            <div className="overflow-x-auto border-t border-zinc-800/80">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-zinc-800/80 text-[11px] uppercase text-zinc-500">
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                      No audit records yet — run any scenario above to generate verifiable EU AI Act
-                      records.
-                    </td>
+                    <th className="px-5 py-2.5 font-medium">#</th>
+                    <th className="px-4 py-2.5 font-medium">Action</th>
+                    <th className="px-4 py-2.5 font-medium">Amount</th>
+                    <th className="px-4 py-2.5 font-medium">Decision</th>
+                    <th className="px-5 py-2.5 font-medium">Proof</th>
                   </tr>
-                ) : (
-                  [...state.auditEvents].reverse().map((evt) => (
-                    <tr key={evt.eventId} className="hover:bg-slate-900/50">
-                      <td className="font-mono-num px-4 py-2.5 text-slate-500">{evt.seq}</td>
-                      <td className="px-4 py-2.5 font-medium text-slate-200">{evt.actionType}</td>
-                      <td className="font-mono-num px-4 py-2.5 text-slate-200">
-                        {evt.amountMinor === "0" ? "—" : formatVchf(evt.amountMinor, evt.tokenId)}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            evt.decision.includes("BLOCKED") || evt.decision.includes("ERR_")
-                              ? "bg-amber-500/15 text-amber-300"
-                              : evt.decision.includes("VULNERABLE")
-                                ? "bg-red-500/20 text-red-300"
-                                : "bg-emerald-500/15 text-emerald-300"
-                          }`}
-                        >
-                          {evt.decision}
-                        </span>
-                      </td>
-                      <td className="max-w-md px-4 py-2.5 text-slate-300">{evt.detail}</td>
-                      <td className="font-mono-num px-4 py-2.5">
-                        {evt.explorerUrl ? (
-                          <a
-                            href={evt.explorerUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-emerald-300 hover:underline"
-                          >
-                            {evt.concordiumTxHash?.slice(0, 10)}...
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        ) : evt.ihitlReceiptHash ? (
-                          <span className="text-sky-300">
-                            rcpt:{evt.ihitlReceiptHash.slice(0, 10)}...
-                          </span>
-                        ) : (
-                          <span className="text-slate-600">—</span>
-                        )}
+                </thead>
+                <tbody className="divide-y divide-zinc-800/60">
+                  {!state?.auditEvents?.length ? (
+                    <tr>
+                      <td colSpan={5} className="px-5 py-6 text-center text-zinc-500">
+                        No audit entries yet.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  ) : (
+                    [...state.auditEvents].reverse().map((evt) => (
+                      <tr key={evt.eventId}>
+                        <td className="font-mono-num px-5 py-2.5 text-zinc-500">{evt.seq}</td>
+                        <td className="px-4 py-2.5 text-zinc-200">{evt.actionType}</td>
+                        <td className="font-mono-num px-4 py-2.5 text-zinc-200">
+                          {evt.amountMinor === "0" ? "—" : formatAmount(evt.amountMinor, evt.tokenId)}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono-num text-[11px] text-zinc-300">
+                          {evt.decision}
+                        </td>
+                        <td className="font-mono-num px-5 py-2.5">
+                          {evt.explorerUrl ? (
+                            <a
+                              href={evt.explorerUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+                            >
+                              {evt.concordiumTxHash?.slice(0, 10)}...
+                              <ArrowUpRight className="size-3" />
+                            </a>
+                          ) : evt.ihitlReceiptHash ? (
+                            <span className="text-zinc-400">{evt.ihitlReceiptHash.slice(0, 10)}...</span>
+                          ) : (
+                            <span className="text-zinc-600">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </main>
     </div>

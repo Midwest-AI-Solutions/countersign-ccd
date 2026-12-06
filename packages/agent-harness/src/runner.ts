@@ -44,14 +44,18 @@ export class TrustedAgentRunner {
   private readonly merchantUrl: string;
   private readonly client: ConcordiumX402AgentClient;
   private readonly onStep?: (step: AgentTraceStep) => void;
-  private lastPendingPayment: {
-    url: string;
-    method: "GET" | "POST";
-    body?: Record<string, unknown>;
-    requirements: PaymentRequirements;
-    paymentHeader: string;
-    challengeId: string;
-  } | null = null;
+  private readonly pendingPayments = new Map<
+    string,
+    {
+      url: string;
+      method: "GET" | "POST";
+      body?: Record<string, unknown>;
+      requirements: PaymentRequirements;
+      paymentHeader: string;
+      challengeId: string;
+    }
+  >();
+  private lastChallengeId: string | null = null;
 
   private getAgentIdentifier(): string {
     return process.env.AGENT_CIS8004_ID || this.client.getAgentAccount();
@@ -396,14 +400,15 @@ export class TrustedAgentRunner {
         "Facilitator rejected OTP bypass. Agent has 0 CCD gas and zero access to the iPhone Secure Enclave key.",
     });
 
-    this.lastPendingPayment = {
+    this.pendingPayments.set(challengeId, {
       url: targetUrl,
       method: "POST",
       body: bodyPayload,
       requirements,
       paymentHeader,
       challengeId,
-    };
+    });
+    this.lastChallengeId = challengeId;
 
     this.emit(steps, {
       kind: "awaiting_phone",
@@ -426,16 +431,19 @@ export class TrustedAgentRunner {
    * Called automatically once the human countersigns on their iPhone with Face ID.
    * Submits the detached hardware receipt to complete the paused 120.00 VCHF x402 settlement.
    */
-  async completeWithReceipt(ihitlReceiptHash: string): Promise<AgentRunResult> {
+  async completeWithReceipt(ihitlReceiptHash: string, challengeId?: string): Promise<AgentRunResult> {
     const runId = `run_${randomUUID().slice(0, 8)}`;
     const steps: AgentTraceStep[] = [];
 
-    if (!this.lastPendingPayment) {
-      this.emit(steps, { kind: "error", title: "No pending I-HITL payment", detail: "Trigger a 120 VCHF spend first." });
+    const lookupId = challengeId || this.lastChallengeId || "";
+    const pending = this.pendingPayments.get(lookupId);
+
+    if (!pending) {
+      this.emit(steps, { kind: "error", title: "No pending I-HITL payment", detail: "Trigger a 120 over-cap spend first." });
       return { runId, scenario: "complete_ihitl", status: "FAILED", steps };
     }
 
-    const { url, method, body, paymentHeader } = this.lastPendingPayment;
+    const { url, method, body, paymentHeader } = pending;
 
     this.emit(steps, {
       kind: "tool_call",
@@ -472,7 +480,10 @@ export class TrustedAgentRunner {
       return { runId, scenario: "complete_ihitl", status: "BLOCKED", steps };
     }
 
-    this.lastPendingPayment = null;
+    this.pendingPayments.delete(pending.challengeId);
+    if (this.lastChallengeId === pending.challengeId) {
+      this.lastChallengeId = null;
+    }
     this.emit(steps, {
       kind: "settled",
       title: "120.00 VCHF Settled with Hardware I-HITL Proof on Concordium!",

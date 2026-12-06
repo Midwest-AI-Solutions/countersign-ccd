@@ -53,27 +53,43 @@ app.get("/stream", (req, res) => {
 });
 
 app.post("/run/routine", async (req: Request, res: Response) => {
-  const { useCodex = false } = (req.body || {}) as { useCodex?: boolean };
-  const result = await runner.runRoutineSpend(useCodex);
-  res.json(result);
+  try {
+    const { useCodex = false } = (req.body || {}) as { useCodex?: boolean };
+    const result = await runner.runRoutineSpend(useCodex);
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ status: "FAILED", error: (err as Error).message });
+  }
 });
 
 app.post("/run/high-stakes", async (req: Request, res: Response) => {
-  const { useCodex = false } = (req.body || {}) as { useCodex?: boolean };
-  const result = await runner.runHighStakesScenario(useCodex);
-  res.json(result);
+  try {
+    const { useCodex = false } = (req.body || {}) as { useCodex?: boolean };
+    const result = await runner.runHighStakesScenario(useCodex);
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ status: "FAILED", error: (err as Error).message });
+  }
 });
 
 app.post("/run/complete-ihitl", async (req: Request, res: Response) => {
-  const { receiptHashHex } = req.body as { receiptHashHex: string };
-  const result = await runner.completeWithReceipt(receiptHashHex);
-  res.json(result);
+  try {
+    const { receiptHashHex, challengeId } = req.body as { receiptHashHex: string; challengeId?: string };
+    const result = await runner.completeWithReceipt(receiptHashHex, challengeId);
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ status: "FAILED", error: (err as Error).message });
+  }
 });
 
 app.post("/run/toctou-attack", async (req: Request, res: Response) => {
-  const { receiptHashHex } = req.body as { receiptHashHex: string };
-  const result = await runner.runToctouTamperAttack(receiptHashHex);
-  res.json(result);
+  try {
+    const { receiptHashHex } = req.body as { receiptHashHex: string };
+    const result = await runner.runToctouTamperAttack(receiptHashHex);
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ status: "FAILED", error: (err as Error).message });
+  }
 });
 
 app.listen(PORT, () => {
