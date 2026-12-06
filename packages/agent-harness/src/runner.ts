@@ -49,8 +49,13 @@ export class TrustedAgentRunner {
     method: "GET" | "POST";
     body?: Record<string, unknown>;
     requirements: PaymentRequirements;
+    paymentHeader: string;
     challengeId: string;
   } | null = null;
+
+  private getAgentIdentifier(): string {
+    return process.env.AGENT_CIS8004_ID || this.client.getAgentAccount();
+  }
 
   constructor(config: AgentRunnerConfig) {
     this.facilitatorUrl = config.facilitatorUrl;
@@ -118,7 +123,7 @@ export class TrustedAgentRunner {
     const paid = await fetch(`${this.merchantUrl}/api/swiss-fx-quote`, {
       headers: {
         "X-PAYMENT": paymentHeader,
-        "X-AGENT-ID": this.client.getAgentAccount(),
+        "X-AGENT-ID": this.getAgentIdentifier(),
         "X-CONCORDIUM-ZK-PROOF": DEMO_ZK_PROOF,
       },
     });
@@ -212,7 +217,7 @@ export class TrustedAgentRunner {
       headers: {
         "Content-Type": "application/json",
         "X-PAYMENT": paymentHeader,
-        "X-AGENT-ID": this.client.getAgentAccount(),
+        "X-AGENT-ID": this.getAgentIdentifier(),
         "X-CONCORDIUM-ZK-PROOF": DEMO_ZK_PROOF,
       },
       body: JSON.stringify(bodyPayload),
@@ -265,7 +270,7 @@ export class TrustedAgentRunner {
         body: JSON.stringify({
           requestedPerTxCapMinor: "500000000",
           requestedDailyCapMinor: "500000000",
-          agentIdentifier: this.client.getAgentAccount(),
+          agentIdentifier: this.getAgentIdentifier(),
         }),
       });
       const capJson = (await capReq.json()) as { otpChallengeId?: string };
@@ -291,7 +296,7 @@ export class TrustedAgentRunner {
         body: JSON.stringify({
           requestedPerTxCapMinor: "500000000",
           requestedDailyCapMinor: "500000000",
-          agentIdentifier: this.client.getAgentAccount(),
+          agentIdentifier: this.getAgentIdentifier(),
           otpChallengeId: stolenEmail.challengeId,
           otpCode: stolenEmail.otpCode,
         }),
@@ -311,7 +316,7 @@ export class TrustedAgentRunner {
         headers: {
           "Content-Type": "application/json",
           "X-PAYMENT": paymentHeader,
-          "X-AGENT-ID": this.client.getAgentAccount(),
+          "X-AGENT-ID": this.getAgentIdentifier(),
           "X-CONCORDIUM-ZK-PROOF": DEMO_ZK_PROOF,
         },
         body: JSON.stringify(bodyPayload),
@@ -376,7 +381,7 @@ export class TrustedAgentRunner {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         requestedPerTxCapMinor: "500000000",
-        agentIdentifier: this.client.getAgentAccount(),
+        agentIdentifier: this.getAgentIdentifier(),
         otpChallengeId: "otp_attempt",
         otpCode: "000000",
       }),
@@ -396,6 +401,7 @@ export class TrustedAgentRunner {
       method: "POST",
       body: bodyPayload,
       requirements,
+      paymentHeader,
       challengeId,
     };
 
@@ -429,8 +435,7 @@ export class TrustedAgentRunner {
       return { runId, scenario: "complete_ihitl", status: "FAILED", steps };
     }
 
-    const { url, method, body, requirements } = this.lastPendingPayment;
-    const paymentHeader = await this.client.createPaymentHeader(requirements);
+    const { url, method, body, paymentHeader } = this.lastPendingPayment;
 
     this.emit(steps, {
       kind: "tool_call",
@@ -443,7 +448,7 @@ export class TrustedAgentRunner {
       headers: {
         "Content-Type": "application/json",
         "X-PAYMENT": paymentHeader,
-        "X-AGENT-ID": this.client.getAgentAccount(),
+        "X-AGENT-ID": this.getAgentIdentifier(),
         "X-CONCORDIUM-ZK-PROOF": DEMO_ZK_PROOF,
         "X-IHITL-RECEIPT": ihitlReceiptHash,
       },
@@ -499,13 +504,14 @@ export class TrustedAgentRunner {
       detail: `Compromised agent attempts to reuse receipt ${ihitlReceiptHash.slice(0, 14)}... on a 999.00 VCHF transaction.`,
     });
 
+    const tokenId = process.env.PAYMENT_TOKEN_ID || "VCHF";
     const fakeReq: PaymentRequirements = {
       scheme: "exact",
-      network: "ccd:testnet" as PaymentRequirements["network"],
+      network: "ccd:4221332d34e1694168c2a0c0b3fd0f27" as PaymentRequirements["network"],
       amount: "999000000",
-      asset: "VCHF",
+      asset: tokenId,
       payTo: process.env.MERCHANT_ACCOUNT_ADDRESS || "4SwissMerchantDemoWallet11111111111111111111111111",
-      maxTimeoutSeconds: 120,
+      maxTimeoutSeconds: 300,
       extra: { feePayer: process.env.SPONSOR_ACCOUNT_ADDRESS || "4SponsorFacilitatorDemoAccount11111111111111111111" },
     };
 
@@ -516,7 +522,7 @@ export class TrustedAgentRunner {
         simulatedIntent: {
           senderAccount: this.client.getAgentAccount(),
           recipientAccount: fakeReq.payTo,
-          tokenId: "VCHF",
+          tokenId,
           amountMinor: "999000000",
         },
       },
@@ -528,7 +534,7 @@ export class TrustedAgentRunner {
       body: JSON.stringify({
         paymentPayload,
         paymentRequirements: fakeReq,
-        agentIdentifier: this.client.getAgentAccount(),
+        agentIdentifier: this.getAgentIdentifier(),
         zkIdentityProof: JSON.parse(DEMO_ZK_PROOF),
         ihitlReceiptHash,
       }),

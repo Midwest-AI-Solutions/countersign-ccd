@@ -140,7 +140,7 @@ export function createFacilitatorApp(customDeps?: Partial<FacilitatorAppDeps>): 
 
   // Full live state snapshot for Operator Dashboard & Mobile Approver
   app.get("/state", async (_req: Request, res: Response) => {
-    const badge = await cis8004.verifyAgent(policy.agentAccount);
+    const badge = await cis8004.verifyAgent(process.env.AGENT_CIS8004_ID || policy.agentAccount);
     res.json({
       policy: getPolicy(),
       settlementMode: settler.mode,

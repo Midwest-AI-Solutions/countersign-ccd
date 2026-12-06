@@ -62,7 +62,7 @@ export function createMerchantApp(customConfig?: Partial<MerchantConfig>): Expre
       amount: spec.amountMinor,
       asset: config.tokenId,
       payTo: config.merchantAccount,
-      maxTimeoutSeconds: 120,
+      maxTimeoutSeconds: 300,
       extra: {
         feePayer,
         tokenSymbol: config.tokenId,

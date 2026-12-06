@@ -80,14 +80,33 @@ export class Cis8004Verifier {
 
       if (res.ok) {
         const data = (await res.json()) as Record<string, unknown>;
-        const isVerified = Boolean(data.verified ?? data.valid ?? data.active);
+        const checks = (data.checks ?? {}) as Record<string, unknown>;
+        const onChain = (data.on_chain ?? {}) as Record<string, unknown>;
+        const isVerified = Boolean(
+          data.badge_valid ||
+            (checks.on_chain_agent_found && checks.status_active) ||
+            data.verified ||
+            data.valid ||
+            data.active
+        );
         if (isVerified) {
+          const tokenAddress = typeof data.token_address === "string" ? data.token_address : identifier;
+          const ownerAccount =
+            typeof onChain.owner_account === "string"
+              ? onChain.owner_account
+              : typeof data.owner === "string"
+                ? data.owner
+                : null;
           return saveCache({
             verified: true,
             source: "live-concordium-mcp",
-            identifier,
-            agentDid: String(data.agentDid ?? data.did ?? `did:ccd:testnet:agent:${identifier}`),
-            ownerAccount: typeof data.owner === "string" ? data.owner : null,
+            identifier: tokenAddress,
+            agentDid: String(
+              data.agentDid ??
+                data.did ??
+                `ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:${tokenAddress}`
+            ),
+            ownerAccount,
             contractExplorerUrl,
             badgeCheckUrl,
             checkedAt,

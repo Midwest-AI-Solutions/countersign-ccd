@@ -44,6 +44,16 @@ async function main() {
       const ccd = Number(info.accountAmount.microCcdAmount) / 1e6;
       console.log(`\n[${label}] ${addr}`);
       console.log(`  CCD Balance: ${ccd.toFixed(6)} CCD`);
+      const tokens = (info as { accountTokens?: Array<{ id: { toString(): string }; state: { balance: { value: bigint; decimals: number }; moduleState?: unknown } }> }).accountTokens ?? [];
+      if (tokens.length === 0) {
+        console.log(`  PLT Tokens:  (none)`);
+      } else {
+        for (const t of tokens) {
+          console.log(
+            `  PLT Token:   ${t.id.toString()} = ${formatTokenAmount(t.state.balance.value, t.state.balance.decimals, t.id.toString())}`
+          );
+        }
+      }
     } catch (err) {
       console.log(`\n[${label}] ${addr} -> lookup error: ${(err as Error).message}`);
     }
