@@ -4,8 +4,8 @@
   "description": "Verified AI treasury agent executing gas-sponsored VNX VCHF x402 payments protected by Inalienable Human-in-the-Loop (I-HITL) hardware biometric countersignatures.",
   "version": "1.0.0",
   "network": "concordium:testnet",
-  "agentAccount": "4AgentTreasuryDemoWallet11111111111111111111111111",
-  "ownerAccount": "3SwissHumanOwnerAccount11111111111111111111111111",
+  "agentAccount": "4poHUAYehTDWJjmiW3nmQCNcvt6wifTc1T3RGw9etqLSMTRGWg",
+  "ownerAccount": "2xtnwmmy8GZiqv3wCh7QrdVQhdyeXDavXWfkfzgDyzwph1oVwH",
   "protocols": [
     "x402",
     "cis-8004",

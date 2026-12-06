@@ -1,5 +1,3 @@
-import "dotenv/config";
-
 async function main() {
   const address = process.argv[2] || process.env.SPONSOR_ACCOUNT_ADDRESS;
   if (!address || address.includes("Demo")) {
