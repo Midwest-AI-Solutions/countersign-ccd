@@ -59,8 +59,8 @@ export default function MobileApproverPage() {
   const [challenges, setChallenges] = useState<PendingChallenge[]>([]);
   const [deviceLabel, setDeviceLabel] = useState("Owner iPhone (Face ID)");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<{ type: "ok" | "err" | "info"; text: string } | null>(null);
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [statusMsg, setStatusMsg] = useState<{ type: "ok" | "err" | "info"; text: string; explorerUrl?: string } | null>(null);
+  const [nowSec, setNowSec] = useState(0);
 
   const fetchState = useCallback(async () => {
     try {
@@ -75,6 +75,7 @@ export default function MobileApproverPage() {
   }, []);
 
   useEffect(() => {
+    setNowSec(Math.floor(Date.now() / 1000));
     fetchState();
     const poll = setInterval(fetchState, 2000);
     const clock = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
@@ -154,17 +155,25 @@ export default function MobileApproverPage() {
       const receiptHashHex: string = verifyData.receipt.receiptHashHex;
 
       // Trigger agent settlement automatically if this was an x402 payment
+      let explorerUrl: string | undefined;
       if (challenge.intent.action === "X402_VCHF_PAYMENT") {
-        await fetch("/api/agent/run/complete-ihitl", {
+        const settleRes = await fetch("/api/agent/run/complete-ihitl", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ receiptHashHex }),
         });
+        const settleData = await settleRes.json().catch(() => ({}));
+        if (!settleRes.ok || settleData.status === "FAILED" || settleData.status === "BLOCKED") {
+          const lastStep = Array.isArray(settleData.steps) ? settleData.steps[settleData.steps.length - 1] : null;
+          throw new Error(lastStep?.detail || settleData.error || "Face ID verified, but on-chain settlement failed");
+        }
+        explorerUrl = settleData.explorerUrl;
       }
 
       setStatusMsg({
         type: "ok",
-        text: `Countersigned with Face ID (UV=1)! Receipt ${receiptHashHex.slice(0, 14)}... anchored to Concordium VCHF settlement.`,
+        text: `Countersigned with Face ID (UV=1)! Receipt ${receiptHashHex.slice(0, 14)}... settled on Concordium Testnet.`,
+        explorerUrl,
       });
       await fetchState();
     } catch (err) {
@@ -233,7 +242,17 @@ export default function MobileApproverPage() {
                 : "border-amber-500/40 bg-amber-500/10 text-amber-200"
           }`}
         >
-          {statusMsg.text}
+          <p>{statusMsg.text}</p>
+          {statusMsg.explorerUrl && (
+            <a
+              href={statusMsg.explorerUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-block font-mono-num text-[11px] text-emerald-300 underline"
+            >
+              View Live Tx on CCDExplorer →
+            </a>
+          )}
         </div>
       )}
 
@@ -328,7 +347,7 @@ export default function MobileApproverPage() {
           </div>
         ) : (
           pendingList.map((ch) => {
-            const ttl = Math.max(0, ch.intent.expiresAt - nowSec);
+            const ttl = nowSec > 0 ? Math.max(0, ch.intent.expiresAt - nowSec) : 120;
             return (
               <div
                 key={ch.challengeId}

@@ -169,7 +169,7 @@ export class WebAuthnCountersignManager {
     }
   ): PendingIhitlChallenge {
     const challengeNonce = intentInput.challengeNonce ?? randomBytes(16).toString("hex");
-    const ttlSeconds = Math.min(Math.max(intentInput.ttlSeconds ?? 120, 15), 300);
+    const ttlSeconds = Math.min(Math.max(intentInput.ttlSeconds ?? 300, 15), 300);
     const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
 
     const intent: CanonicalIhitlIntent = {

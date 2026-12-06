@@ -123,6 +123,7 @@ export default function OperatorDashboardPage() {
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [approverUrl, setApproverUrl] = useState<string>("");
   const [lastReceiptHash, setLastReceiptHash] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -202,24 +203,32 @@ export default function OperatorDashboardPage() {
 
   async function runScenario(endpoint: string, actionKey: string, payload: Record<string, unknown> = {}) {
     setBusyAction(actionKey);
+    setActionError(null);
     try {
-      await fetch(`/api/agent${endpoint}`, {
+      const res = await fetch(`/api/agent${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ useCodex, ...payload }),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setActionError(body.error || `Request failed (${res.status})`);
+      }
       await refreshAll();
+    } catch (err) {
+      setActionError((err as Error).message || "Network request failed");
     } finally {
       setBusyAction(null);
     }
   }
 
   const policy = state?.policy;
+  const tokenSymbol = policy?.tokenId || "VCHF";
   const isProtected = policy?.hitlMode === "COUNTERSIGN_IHITL";
   const dailyPct = policy
     ? Math.min(100, Number((BigInt(policy.spentLast24hMinor) * 100n) / (BigInt(policy.dailyCapMinor) || 1n)))
     : 0;
-  const activeChallenge = state?.pendingChallenges.find((c) => c.status === "PENDING");
+  const activeChallenge = state?.pendingChallenges?.find((c) => c.status === "PENDING");
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100">
@@ -345,7 +354,7 @@ export default function OperatorDashboardPage() {
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
               >
                 <Play className="h-3.5 w-3.5 text-emerald-400" />
-                {busyAction === "routine" ? "Settling 5 VCHF..." : "1. Routine Spend (5.00 VCHF)"}
+                {busyAction === "routine" ? `Settling 5 ${tokenSymbol}...` : `1. Routine Spend (5.00 ${tokenSymbol})`}
               </button>
 
               <button
@@ -361,8 +370,8 @@ export default function OperatorDashboardPage() {
                 {busyAction === "high-stakes"
                   ? "Running Agent..."
                   : isProtected
-                    ? "2. High-Stakes 120 VCHF (Triggers Face ID)"
-                    : "2. Run Juels OTP Cap-Bypass Attack (120 VCHF)"}
+                    ? `2. High-Stakes 120 ${tokenSymbol} (Triggers Face ID)`
+                    : `2. Run Juels OTP Cap-Bypass Attack (120 ${tokenSymbol})`}
               </button>
 
               <button
@@ -375,7 +384,7 @@ export default function OperatorDashboardPage() {
                 className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 disabled:opacity-50"
               >
                 <Lock className="h-3.5 w-3.5" />
-                3. Test TOCTOU Swap (999 VCHF)
+                3. Test TOCTOU Swap (999 {tokenSymbol})
               </button>
 
               <button
@@ -387,6 +396,11 @@ export default function OperatorDashboardPage() {
                 Reset Demo
               </button>
             </div>
+            {actionError && (
+              <div className="mt-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                {actionError}
+              </div>
+            )}
           </div>
 
           {/* VCHF Policy & Spending Gauge */}
@@ -412,13 +426,13 @@ export default function OperatorDashboardPage() {
                       : "text-white"
                   }`}
                 >
-                  {formatVchf(policy?.perTxCapMinor)}
+                  {formatVchf(policy?.perTxCapMinor, tokenSymbol)}
                 </p>
               </div>
               <div className="rounded-xl border border-slate-800 bg-[#090b10] p-3">
-                <p className="text-[11px] text-slate-400">24h VCHF Settled</p>
+                <p className="text-[11px] text-slate-400">24h {tokenSymbol} Settled</p>
                 <p className="font-mono-num mt-1 text-xl font-bold text-emerald-300">
-                  {formatVchf(policy?.spentLast24hMinor)}
+                  {formatVchf(policy?.spentLast24hMinor, tokenSymbol)}
                 </p>
               </div>
             </div>
@@ -427,7 +441,7 @@ export default function OperatorDashboardPage() {
               <div className="flex justify-between text-[11px] text-slate-400">
                 <span>Rolling 24h Utilization</span>
                 <span className="font-mono-num">
-                  {dailyPct}% of {formatVchf(policy?.dailyCapMinor)}
+                  {dailyPct}% of {formatVchf(policy?.dailyCapMinor, tokenSymbol)}
                 </span>
               </div>
               <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
@@ -496,7 +510,7 @@ export default function OperatorDashboardPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-white">{step.title}</span>
-                        <span className="font-mono-num text-[10px] text-slate-400">
+                        <span className="font-mono-num text-[10px] text-slate-400" suppressHydrationWarning>
                           {step.engine ? `${step.engine} · ` : ""}
                           {new Date(step.timestamp).toLocaleTimeString()}
                         </span>
@@ -562,7 +576,7 @@ export default function OperatorDashboardPage() {
                         Awaiting iPhone Face ID
                       </span>
                       <p className="font-mono-num text-base font-bold text-white">
-                        {formatVchf(activeChallenge.intent.amountMinor)}
+                        {formatVchf(activeChallenge.intent.amountMinor, activeChallenge.intent.tokenId)}
                       </p>
                       <p className="text-slate-400">
                         Scan QR on your iPhone (or refresh <code className="text-slate-200">/approve</code>)
