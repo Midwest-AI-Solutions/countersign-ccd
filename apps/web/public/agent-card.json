@@ -1,0 +1,31 @@
+{
+  "schema": "https://concordium.com/schemas/cis-8004-agent-card/v1.json",
+  "name": "Countersign-CCD Treasury Agent",
+  "description": "Verified AI treasury agent executing gas-sponsored VNX VCHF x402 payments protected by Inalienable Human-in-the-Loop (I-HITL) hardware biometric countersignatures.",
+  "version": "1.0.0",
+  "network": "concordium:testnet",
+  "agentAccount": "4AgentTreasuryDemoWallet11111111111111111111111111",
+  "ownerAccount": "3SwissHumanOwnerAccount11111111111111111111111111",
+  "protocols": [
+    "x402",
+    "cis-8004",
+    "erc-8004-compatible",
+    "ihitl-countersign-v1"
+  ],
+  "supportedTokens": [
+    "VCHF"
+  ],
+  "security": {
+    "paperReference": "arXiv:2610.35835 (I-HITL: Inalienable Human-in-the-Loop)",
+    "autonomousPerTxCapVchf": "25.00",
+    "hardwareOversightRequired": true,
+    "euAiActAudit": [
+      "Article 12",
+      "Article 14"
+    ]
+  },
+  "endpoints": {
+    "approverPwa": "http://localhost:3000/approve",
+    "auditExport": "http://localhost:3000/api/facilitator/audit/export"
+  }
+}

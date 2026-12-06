@@ -1,0 +1,33 @@
+{
+  "name": "countersign-ccd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Inalienable Human-in-the-Loop (I-HITL) payment guard for Concordium Trusted Agents & VNX VCHF x402 payments",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./packages/*\" --filter \"./apps/*\" dev",
+    "dev:facilitator": "pnpm --filter @countersign-ccd/facilitator dev",
+    "dev:merchant": "pnpm --filter @countersign-ccd/merchant-api dev",
+    "dev:agent": "pnpm --filter @countersign-ccd/agent-harness dev",
+    "dev:web": "pnpm --filter @countersign-ccd/web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "setup:wallets": "tsx scripts/setup-testnet-wallets.ts",
+    "fund:ccd": "tsx scripts/fund-testnet-ccd.ts",
+    "check:vchf": "pnpm --filter @countersign-ccd/facilitator exec tsx src/scripts/check-vchf-balance.ts",
+    "register:agent": "pnpm --filter @countersign-ccd/facilitator exec tsx src/scripts/register-cis8004-agent.ts",
+    "demo:attack": "pnpm --filter @countersign-ccd/agent-harness demo:attack",
+    "demo:ihitl": "pnpm --filter @countersign-ccd/agent-harness demo:ihitl"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}
