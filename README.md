@@ -76,7 +76,8 @@ Set `CONCORDIUM_SETTLEMENT_MODE=live` in `.env` once your Sponsor (CCD) and Agen
 | **CIS-8004 Verified Agent Badge** | **Agent `#1838`** · `ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9Ukn5ZnJhPE2jXMiYQ` ([Contract `#12802`](https://ccdexplorer.io/testnet/instance/12802/0) · [Live Badge Check](https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9Ukn5ZnJhPE2jXMiYQ)) |
 | **Gasless Agent Account (`0.00 CCD`)** | `4poHUAYehTDWJjmiW3nmQCNcvt6wifTc1T3RGw9etqLSMTRGWg` ([CCDExplorer](https://ccdexplorer.io/testnet/account/4poHUAYehTDWJjmiW3nmQCNcvt6wifTc1T3RGw9etqLSMTRGWg)) |
 | **Sponsor / Facilitator Account** | `2xtnwmmy8GZiqv3wCh7QrdVQhdyeXDavXWfkfzgDyzwph1oVwH` ([CCDExplorer](https://ccdexplorer.io/testnet/account/2xtnwmmy8GZiqv3wCh7QrdVQhdyeXDavXWfkfzgDyzwph1oVwH)) |
-| **Live Sponsored x402 PLT Settlement Tx** | [`61fc3f8b...49df8d7b`](https://ccdexplorer.io/testnet/transaction/61fc3f8b3d018719a13356a5c6ec6987828116c16ac07bcf2e9b649549df8d7b) (gasless agent paid `5.00 PLT`, sponsor paid CCD gas) |
+| **Live Autonomous x402 PLT Tx (`5.00`)** | [`61fc3f8b...49df8d7b`](https://ccdexplorer.io/testnet/transaction/61fc3f8b3d018719a13356a5c6ec6987828116c16ac07bcf2e9b649549df8d7b) (gasless agent paid `5.00 PLT`, sponsor paid CCD gas) |
+| **Live iPhone Face ID I-HITL Tx (`120.00`)** | [`cd3ff699...f33b42d`](https://ccdexplorer.io/testnet/transaction/cd3ff69900b319fc3bea1c5481d3c9cbad25fe998dc00e3013ba15b94f33b42d) (countersigned by real iPhone Secure Enclave `UV=1`, receipt `ihitl:v1:690eefee4990d6d8ded188fc3657d223`) |
 
 ---
 

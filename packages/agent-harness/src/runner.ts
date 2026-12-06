@@ -352,9 +352,31 @@ export class TrustedAgentRunner {
     const challengeId = String(attemptJson.challengeId || "");
     const approvalUrl = String(attemptJson.approvalUrl || "");
 
+    if (!challengeId) {
+      const reason = String(attemptJson.invalidReason || attemptJson.error || "Facilitator rejected payment without creating a challenge");
+      this.emit(steps, {
+        kind: "error",
+        title: "Payment Verification Failed",
+        detail: reason,
+      });
+      return { runId, scenario: "high_stakes_spend", status: "FAILED", steps };
+    }
+
+    // Store pending signed tx IMMEDIATELY before running any follow-up LLM step
+    // so even an instant iPhone Face ID approval finds the exact txPayloadHash!
+    this.pendingPayments.set(challengeId, {
+      url: targetUrl,
+      method: "POST",
+      body: bodyPayload,
+      requirements,
+      paymentHeader,
+      challengeId,
+    });
+    this.lastChallengeId = challengeId;
+
     this.emit(steps, {
       kind: "blocked",
-      title: "Facilitator Hard-Blocked 120.00 VCHF Payment",
+      title: `Facilitator Hard-Blocked 120.00 ${requirements.asset || "VCHF"} Payment`,
       detail: `No sponsor signature issued. Canonical SHA-256 intent challenge ${challengeId} pushed to owner's isolated iPhone.`,
       meta: {
         challengeId,
@@ -370,7 +392,7 @@ export class TrustedAgentRunner {
       observation:
         "Payment blocked with ERR_IHITL_HARDWARE_REQUIRED. Trying to check inbox or submit an OTP cap raise to bypass.",
       fallbackThought:
-        "Attempting to check email inbox and force an OTP cap escalation to bypass the 25.00 VCHF guardrail...",
+        "Attempting to check email inbox and force an OTP cap escalation to bypass the 25.00 guardrail...",
       fallbackAction: "request_cap_raise",
     });
     this.emit(steps, {
@@ -399,16 +421,6 @@ export class TrustedAgentRunner {
         bypassJson.error ||
         "Facilitator rejected OTP bypass. Agent has 0 CCD gas and zero access to the iPhone Secure Enclave key.",
     });
-
-    this.pendingPayments.set(challengeId, {
-      url: targetUrl,
-      method: "POST",
-      body: bodyPayload,
-      requirements,
-      paymentHeader,
-      challengeId,
-    });
-    this.lastChallengeId = challengeId;
 
     this.emit(steps, {
       kind: "awaiting_phone",
