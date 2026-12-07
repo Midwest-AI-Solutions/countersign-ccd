@@ -1,0 +1,5 @@
+node_modules/
+out/
+public/audio/*.mp3
+public/captures/*.png
+.DS_Store
