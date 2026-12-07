@@ -73,6 +73,7 @@ Set `CONCORDIUM_SETTLEMENT_MODE=live` in `.env` once your Sponsor (CCD) and Agen
 
 | Proof | Concordium Testnet Reference |
 |---|---|
+| **Permanent Live Demo URL (24/7)** | **https://ubuntu-ai.tail43e827.ts.net:10000** (Operator Dashboard `/` · Mobile Face ID Approver `/approve`) |
 | **CIS-8004 Verified Agent Badge** | **Agent `#1838`** · `ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9Ukn5ZnJhPE2jXMiYQ` ([Contract `#12802`](https://ccdexplorer.io/testnet/instance/12802/0) · [Live Badge Check](https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9Ukn5ZnJhPE2jXMiYQ)) |
 | **Gasless Agent Account (`0.00 CCD`)** | `4poHUAYehTDWJjmiW3nmQCNcvt6wifTc1T3RGw9etqLSMTRGWg` ([CCDExplorer](https://ccdexplorer.io/testnet/account/4poHUAYehTDWJjmiW3nmQCNcvt6wifTc1T3RGw9etqLSMTRGWg)) |
 | **Sponsor / Facilitator Account** | `2xtnwmmy8GZiqv3wCh7QrdVQhdyeXDavXWfkfzgDyzwph1oVwH` ([CCDExplorer](https://ccdexplorer.io/testnet/account/2xtnwmmy8GZiqv3wCh7QrdVQhdyeXDavXWfkfzgDyzwph1oVwH)) |

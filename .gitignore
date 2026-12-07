@@ -11,3 +11,4 @@ logs/
 .DS_Store
 coverage/
 data/
+demo-video/out/
