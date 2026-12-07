@@ -51,7 +51,7 @@ export const SceneModeA: React.FC = () => {
 
         {/* Real Live App Capture with Pixel-Measured Callouts */}
         <BrowserWindow
-          url="https://ubuntu-ai.tail43e827.ts.net:10000  ·  Mode A (Vulnerable Email OTP)"
+          url="https://countersign-ccd.eatwyg1gxyxbc.us-east-1.cs.amazonlightsail.com  ·  Mode A (Vulnerable Email OTP)"
           style={{
             flex: 1,
             opacity: windowEnter,

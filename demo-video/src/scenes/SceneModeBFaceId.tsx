@@ -54,7 +54,7 @@ export const SceneModeBFaceId: React.FC = () => {
         <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1.65fr 0.62fr", gap: 32, minHeight: 0 }}>
           {/* Left: Mac Operator Dashboard */}
           <BrowserWindow
-            url="https://ubuntu-ai.tail43e827.ts.net:10000  ·  Mode B (Protected I-HITL)"
+            url="https://countersign-ccd.eatwyg1gxyxbc.us-east-1.cs.amazonlightsail.com  ·  Mode B (Protected I-HITL)"
             style={{
               height: "100%",
               opacity: deskSpring,

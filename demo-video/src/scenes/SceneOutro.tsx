@@ -138,7 +138,7 @@ export const SceneOutro: React.FC = () => {
           <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-end", fontFamily: FONT_MONO, fontSize: 16 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, color: COLORS.emerald, fontWeight: 600 }}>
               <Globe size={18} />
-              https://ubuntu-ai.tail43e827.ts.net:10000
+              https://countersign-ccd.eatwyg1gxyxbc.us-east-1.cs.amazonlightsail.com
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10, color: COLORS.text }}>
               <Layers size={18} color={COLORS.muted} />

@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.git
+.env
+.env.*
+data/
+*.db
+*.db-wal
+*.db-shm
+*.local.json
+demo-video/
+**/.next
+**/dist
+.DS_Store
